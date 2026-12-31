@@ -1,5 +1,5 @@
-import { DerivedKeys, decryptString, encryptString, generateSaltBase64 } from "../crypto/crypto";
-import { NotFoundError, PreconditionFailedError, S3Config, getObject, putObject } from "./s3-client";
+import { DerivedKeys, decryptString, deriveKeys, encryptString, generateSaltBase64 } from "../crypto/crypto";
+import { NotFoundError, PreconditionFailedError, S3Config, getObject, isBackblaze, putObject } from "./s3-client";
 
 const SYNC_META_KEY = "_sync-meta.json";
 const KEY_CHECK_PLAINTEXT = "twine-key-check-v1";
@@ -40,12 +40,19 @@ async function readMeta(config: S3Config): Promise<{ meta: SyncMeta; etag: strin
  * without the passphrase — so a second device picks it up automatically
  * instead of requiring the user to copy it out-of-band.
  */
-export async function getOrCreateSharedSalt(config: S3Config): Promise<string> {
+export async function getOrCreateSharedSalt(config: S3Config, passphrase?: string): Promise<string> {
 	const existing = await readMeta(config);
 	if (existing) return existing.meta.saltBase64;
 
 	const saltBase64 = generateSaltBase64();
-	const body = new TextEncoder().encode(JSON.stringify({ saltBase64 } satisfies SyncMeta));
+	const meta: SyncMeta = { saltBase64 };
+	// B2 can reorder two uploads of the same key within one second.
+	if (isBackblaze(config)) {
+		if (!passphrase) throw new Error("A passphrase is required to initialize a Backblaze B2 bucket.");
+		const keys = await deriveKeys(passphrase, saltBase64);
+		meta.keyCheck = await encryptString(keys.contentKey, KEY_CHECK_PLAINTEXT);
+	}
+	const body = new TextEncoder().encode(JSON.stringify(meta));
 
 	try {
 		await putObject(config, SYNC_META_KEY, body, { ifNoneMatch: "*", contentType: "application/json" });

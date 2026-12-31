@@ -218,7 +218,7 @@ function normalizeEtag(raw: string | null): string {
 }
 
 // shortcut: HEAD can race another device. Use native conditions when B2 accepts them without a 501.
-function isBackblaze(config: S3Config): boolean {
+export function isBackblaze(config: S3Config): boolean {
 	return new URL(config.endpoint).hostname.endsWith(".backblazeb2.com");
 }
 

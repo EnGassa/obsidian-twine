@@ -65,12 +65,12 @@ describe("Backblaze B2 conditional writes", () => {
 	it("creates shared metadata and establishes the key check without unsupported headers", async () => {
 		const bucket = new FakeS3Bucket();
 		const config = b2Config(bucket);
-		const salt = await getOrCreateSharedSalt(config);
+		const salt = await getOrCreateSharedSalt(config, "passphrase");
 		const keys = await deriveKeys("passphrase", salt);
 		await verifyOrEstablishKeyCheck(config, keys);
 		expect(await getOrCreateSharedSalt(config)).toBe(salt);
 		await verifyOrEstablishKeyCheck(config, keys);
-		expect(bucket.requestCounts.PUT).toBe(2);
+		expect(bucket.requestCounts.PUT).toBe(1);
 	});
 
 	it("rejects duplicate creates and stale updates or deletes before mutating the object", async () => {
