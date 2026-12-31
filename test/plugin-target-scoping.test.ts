@@ -4,6 +4,7 @@ import TwinePlugin from "../main";
 import { FakeS3Bucket } from "./fake-s3-bucket";
 import { deriveKeys } from "../src/crypto/crypto";
 import { SerializedBaseCache } from "../src/sync/base-cache";
+import { TwineSettingTab } from "../src/settings";
 import { TwineSettings } from "../src/settings-schema";
 
 
@@ -65,6 +66,36 @@ describe("TwinePlugin target scoping", () => {
 		};
 		plugin.loadData = vi.fn().mockResolvedValue(mockData);
 		plugin.saveData = vi.fn().mockResolvedValue(undefined);
+	});
+
+	it("keeps automatic sync from setting up B2 with a partially typed passphrase", async () => {
+		mockData.settings.endpoint = "https://s3.us-west-004.backblazeb2.com";
+		mockData.settings.saltBase64 = "";
+		mockData.settings.passphrase = "";
+		await plugin.onload();
+		const bucket = new FakeS3Bucket();
+		plugin["getS3Config"] = () => ({ ...plugin.settings, fetcher: bucket.fetcher });
+		const tab = new TwineSettingTab(plugin.app, plugin);
+		tab.containerEl = { empty: vi.fn(), createEl: vi.fn() } as unknown as HTMLElement;
+		tab.display();
+
+		const input = tab["passphraseInput"]!;
+		input.value = "partial";
+		input.dispatchEvent(new Event("input"));
+		await plugin["runPass"]();
+		expect(bucket.requestCounts.PUT).toBe(0);
+		expect(plugin.settings.passphrase).toBe("");
+
+		input.value = "partial phrase";
+		input.dispatchEvent(new Event("input"));
+		input.dispatchEvent(new Event("change"));
+		expect(plugin.settings.passphrase).toBe("partial phrase");
+		await plugin["getKeys"]();
+		expect(bucket.requestCounts.PUT).toBe(1);
+
+		input.value = "another phrase";
+		tab.hide();
+		expect(plugin.settings.passphrase).toBe("another phrase");
 	});
 
 	it("shares one B2 setup upload between sync and recovery key export", async () => {
