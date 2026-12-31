@@ -27,7 +27,22 @@ export class Setting {
 	constructor(public containerEl: unknown) {}
 	setName = vi.fn().mockReturnThis();
 	setDesc = vi.fn().mockReturnThis();
-	addText = vi.fn().mockReturnThis();
+	setHeading = vi.fn().mockReturnThis();
+	addText(callback: (text: object) => void) {
+		const inputEl = Object.assign(new EventTarget(), { value: "" });
+		callback({
+			inputEl,
+			setPlaceholder: vi.fn().mockReturnThis(),
+			setValue(value: string) {
+				inputEl.value = value;
+				return this;
+			},
+			onChange(listener: (value: string) => void) {
+				inputEl.addEventListener("input", () => listener(inputEl.value));
+			},
+		});
+		return this;
+	}
 	addToggle = vi.fn().mockReturnThis();
 	addButton = vi.fn().mockReturnThis();
 }

@@ -5,6 +5,8 @@ import { PassphraseMismatchError } from "./store/sync-meta";
 import { splitEndpointAndBucket } from "./util/endpoint";
 
 export class TwineSettingTab extends PluginSettingTab {
+	private passphraseInput?: HTMLInputElement;
+
 	constructor(
 		app: App,
 		private readonly plugin: TwinePlugin
@@ -129,10 +131,10 @@ export class TwineSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl).setName("Passphrase").addText((text) => {
 			text.inputEl.type = "password";
-			text.setValue(settings.passphrase).onChange(async (value) => {
-				settings.passphrase = value;
-				await this.plugin.saveSettings();
-			});
+			// Automatic sync must never initialize a bucket with a partially typed passphrase.
+			text.setValue(settings.passphrase);
+			this.passphraseInput = text.inputEl;
+			text.inputEl.addEventListener("change", () => this.savePassphrase());
 		});
 
 		new Setting(containerEl)
@@ -189,7 +191,20 @@ export class TwineSettingTab extends PluginSettingTab {
 		}
 	}
 
+	hide(): void {
+		this.savePassphrase();
+		this.passphraseInput = undefined;
+	}
+
+	private savePassphrase(): void {
+		const value = this.passphraseInput?.value;
+		if (value === undefined || value === this.plugin.settings.passphrase) return;
+		this.plugin.settings.passphrase = value;
+		void this.plugin.saveSettings();
+	}
+
 	private async exportRecoveryKey(): Promise<void> {
+		this.savePassphrase();
 		const settings = this.plugin.settings;
 		if (!settings.passphrase) {
 			new Notice("Enter a passphrase first.");

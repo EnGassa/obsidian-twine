@@ -30,6 +30,7 @@ export default class TwinePlugin extends Plugin {
 	 * foreground interval — see BACKLOG.md #6. */
 	private remoteMetaCache!: RemoteMetaCache;
 	private queue?: SyncQueue;
+	private readonly pendingSalts = new Map<string, Promise<string>>();
 	private baseCache?: BaseContentCache;
 	private baseCacheTarget?: string;
 	private persistedBaseCache?: SerializedBaseCache;
@@ -149,7 +150,23 @@ export default class TwinePlugin extends Plugin {
 	async ensureSalt(): Promise<string> {
 		if (this.settings.saltBase64) return this.settings.saltBase64;
 
-		const salt = await getOrCreateSharedSalt(this.getS3Config());
+		// Recovery key export runs outside the sync queue.
+		const target = this.getCacheTarget();
+		const pending = this.pendingSalts.get(target);
+		if (pending) return pending;
+
+		const setup = this.loadSalt(target);
+		this.pendingSalts.set(target, setup);
+		try {
+			return await setup;
+		} finally {
+			this.pendingSalts.delete(target);
+		}
+	}
+
+	private async loadSalt(target: string): Promise<string> {
+		const salt = await getOrCreateSharedSalt(this.getS3Config(), this.settings.passphrase);
+		if (this.getCacheTarget() !== target) throw new Error("Sync target changed during setup. Retry sync.");
 		this.settings.saltBase64 = salt;
 		await this.persist();
 		return salt;

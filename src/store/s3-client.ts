@@ -217,6 +217,20 @@ function normalizeEtag(raw: string | null): string {
 	return (raw ?? "").replace(/&quot;/g, "").replace(/"/g, "");
 }
 
+// shortcut: HEAD can race another device. Use native conditions when B2 accepts them without a 501.
+export function isBackblaze(config: S3Config): boolean {
+	return new URL(config.endpoint).hostname.endsWith(".backblazeb2.com");
+}
+
+async function currentEtag(config: S3Config, key: string): Promise<string | undefined> {
+	try {
+		return (await headObject(config, key)).etag;
+	} catch (e) {
+		if (e instanceof NotFoundError) return undefined;
+		throw e;
+	}
+}
+
 export async function putObject(
 	config: S3Config,
 	key: string,
@@ -225,8 +239,14 @@ export async function putObject(
 ): Promise<PutResult> {
 	const headers: Record<string, string> = {};
 	if (options.contentType) headers["content-type"] = options.contentType;
-	if (options.ifMatch) headers["if-match"] = options.ifMatch;
-	if (options.ifNoneMatch) headers["if-none-match"] = options.ifNoneMatch;
+	if ((options.ifMatch !== undefined || options.ifNoneMatch) && isBackblaze(config)) {
+		const etag = await currentEtag(config, key);
+		if (options.ifNoneMatch && etag !== undefined) throw new PreconditionFailedError();
+		if (options.ifMatch !== undefined && (!etag || etag !== options.ifMatch)) throw new PreconditionFailedError();
+	} else {
+		if (options.ifMatch) headers["if-match"] = options.ifMatch;
+		if (options.ifNoneMatch) headers["if-none-match"] = options.ifNoneMatch;
+	}
 	for (const [k, v] of Object.entries(options.metadata ?? {})) {
 		headers[`${METADATA_PREFIX}${k}`] = v;
 	}
@@ -283,7 +303,13 @@ export async function headObject(config: S3Config, key: string): Promise<HeadRes
 
 export async function deleteObject(config: S3Config, key: string, ifMatch?: string): Promise<void> {
 	const headers: Record<string, string> = {};
-	if (ifMatch) headers["if-match"] = ifMatch;
+	if (ifMatch !== undefined && isBackblaze(config)) {
+		const etag = await currentEtag(config, key);
+		if (etag === undefined) return;
+		if (!etag || etag !== ifMatch) throw new PreconditionFailedError();
+	} else if (ifMatch) {
+		headers["if-match"] = ifMatch;
+	}
 
 	const res = await signedRequest(config, { method: "DELETE", key, headers });
 
