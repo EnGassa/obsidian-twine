@@ -14,7 +14,7 @@ Twine syncs your vault directly to a bucket you own (Cloudflare R2, Backblaze B2
 
 - **No custom backend.** All sync, conflict resolution, and versioning logic lives in the plugin itself. It talks to your bucket over the S3 API.
 - **End-to-end encrypted.** File contents, paths, and folder structure are encrypted client-side (AES-256-GCM, key derived via PBKDF2 from your passphrase) before upload. The bucket only ever sees ciphertext and opaque object keys — not even Cloudflare/Backblaze can read your notes.
-- **Safe conflicts.** If two devices edit the same file before syncing, both versions survive — one stays at the canonical path, the other is saved alongside it as a `(conflicted copy ...)` file. Nothing is ever silently overwritten.
+- **Conflict handling.** When Twine detects conflicting edits that it can’t merge, both versions survive — one stays at the canonical path, the other is saved alongside it as a `(conflicted copy ...)` file.
 - **Responsive.** Syncs on file changes (debounced), on a foreground timer, and instantly on app open/resume — without needing a server to push changes to you.
 
 ## Setup
@@ -71,6 +71,7 @@ If you need to sideload instead (a pre-release build, or a fresh release that ha
 
 ## Known limitations
 
+- **Backblaze B2.** Let the first device finish syncing before connecting another. B2 rejects conditional writes, so Twine checks the remote file immediately before uploading or deleting it. If two devices sync at the same time, a change between that check and the write can be overwritten or deleted. Avoid overlapping syncs on B2.
 - **Personal-use scope.** No billing, no multi-tenant support — it's a free tool for syncing your own vault to your own storage, not a product.
 - **No in-app version history browser yet.** Enable bucket versioning (e.g. R2 object versioning) at the storage-provider level as a safety net; a plugin-side history UI is a possible future addition.
 - **Mobile has no true background sync.** iOS/Android suspend or kill the app's JS when backgrounded — sync happens while the app is open/foregrounded (on open, on resume, on a timer, or via the manual "Sync now" command).
